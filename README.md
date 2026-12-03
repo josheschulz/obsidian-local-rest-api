@@ -13,6 +13,7 @@ Give your scripts, browser extensions, and AI agents a direct line into your Obs
   * [MCP clients](#mcp-clients)
     + [Claude Code](#claude-code)
     + [Claude Desktop](#claude-desktop)
+    + [claude.ai custom connectors](#claudeai-custom-connectors)
     + [Cursor](#cursor)
     + [Other clients](#other-clients)
 - [API overview](#api-overview)
@@ -150,6 +151,17 @@ Claude Desktop does not natively support remote HTTP MCP servers, but you can br
 ```
 
 Restart Claude Desktop after saving the file.
+
+#### claude.ai custom connectors
+
+claude.ai's custom connectors (also used by the Claude mobile apps and by **Settings → Connectors** in Claude Desktop) connect from Anthropic's servers rather than from your computer, and authenticate only through OAuth. Two things are needed:
+
+1. **A public HTTPS address for the plugin**, for example with a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) pointed at `http://127.0.0.1:27123` (turn on **Enable non-encrypted (HTTP) Server**) or at `https://127.0.0.1:27124` with certificate verification off. This exposes your vault to the internet, guarded by your API key; the [failed-authentication throttle](#failed-authentication-is-throttled) slows guessing, but only enable this if you accept that.
+2. **Settings → Local REST API → Advanced settings → Enable OAuth for remote MCP connectors.**
+
+Then in claude.ai, add a custom connector with your public URL followed by `/mcp/` (for example `https://vault.example.com/mcp/`), open **Advanced settings**, and enter any **OAuth Client ID** (for example `obsidian`) and your **API key as the OAuth Client Secret**. Click **Connect**; there is no login page, so the connection completes straight away.
+
+The access token Claude receives is your API key, so regenerating the key disconnects the connector until you remove it and add it again with the new key. The connector sends the token in the `Authorization` header, so leave **Authorization header** at its default. See the OAuth section of the [API documentation](https://coddingtonbear.github.io/obsidian-local-rest-api/) for the endpoints involved.
 
 #### Cursor
 

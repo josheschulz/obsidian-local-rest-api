@@ -38,6 +38,10 @@ variable, because each needs something of the person running them:
   symlink test, which plants a symlink to `.obsidian` under the integration fixture
   directory (and removes it afterwards) to check the guard follows a path to where it
   lands on disk.
+- `OBSIDIAN_OAUTH=1` — enables the OAuth tests (`src/integration/oauth.test.ts`), which
+  need "Enable OAuth for remote MCP connectors" turned on in the running plugin. It is
+  off by default because it is only wanted when the server is exposed for claude.ai
+  custom connectors.
 
 One group runs by default and opts *out* instead, because the feature it needs is on by
 default:

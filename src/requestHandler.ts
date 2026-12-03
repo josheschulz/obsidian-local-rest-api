@@ -97,6 +97,7 @@ import {
   vaultPathIsInConfigDir,
 } from "./vaultPath";
 import { McpHandler } from "./mcpHandler";
+import { OAuthAuthorizationServer, publicBaseUrl } from "./oauth";
 import { MetadataCacheObserver, StateRegistry, clampStateReadTimeout } from "./serverState";
 import { VaultSubresourceRegistry } from "./vaultSubresources";
 import {
@@ -250,6 +251,9 @@ export default class RequestHandler {
   // The spec served at /openapi.yaml, /openapi.json, and the MCP openapi-spec resource:
   // the host's compiled spec plus whatever registered extensions have described.
   readonly openApiSpec: OpenApiSpec;
+  // Lets OAuth-only MCP clients (claude.ai connectors) trade the API key, presented as
+  // a client secret, for a bearer token. Inert unless `enableOAuth` is on.
+  readonly oauth: OAuthAuthorizationServer;
 
   constructor(
     app: App,
@@ -263,6 +267,10 @@ export default class RequestHandler {
     this.settings = settings;
     this.urlSigner = urlSigner;
     this.openApiSpec = new OpenApiSpec(openapiYaml);
+    this.oauth = new OAuthAuthorizationServer(
+      () => this.settings.enableOAuth === true,
+      () => this.settings.apiKey,
+    );
 
     this.apiExtensionRouter = express.Router();
     this.publicApiExtensionRouter = express.Router();
@@ -426,6 +434,9 @@ export default class RequestHandler {
    * the extension and is no guess against this key.
    */
   private credentialIsRejected(req: express.Request): boolean {
+    // The OAuth token endpoint takes the API key as a client secret, usually in an
+    // `Authorization: Basic` header, so the bearer check below would misread it.
+    if (this.oauth.isTokenRequest(req)) return this.oauth.clientSecretIsRejected(req);
     if (this.requestIsAuthenticated(req)) return false;
     const verdict = this.signedUrlVerdict(req);
     if (verdict === "ok") return false;
@@ -442,6 +453,7 @@ export default class RequestHandler {
    */
   dispose(): void {
     this.mcpHandler.close();
+    this.oauth.dispose();
     this.operations.dispose();
     this.events.dispose();
     this.metadataCacheObserver.dispose();
@@ -3009,11 +3021,25 @@ export default class RequestHandler {
       validate: { xForwardedForHeader: false },
     });
 
+    // Ahead of everything that requires the API key: these routes are how an OAuth
+    // client obtains it. The router passes every request through while OAuth is off.
+    this.api.use(this.oauth.router(authenticationFailureLimiter));
+
     const mcpRouter = express.Router();
     mcpRouter.use(cors(corsOptions));
     mcpRouter.use(authenticationFailureLimiter);
     mcpRouter.use((req, res, next) => {
       if (!this.requestIsAuthenticated(req)) {
+        // RFC 9728 5.1: point an OAuth client at the metadata that tells it how to get
+        // a token. The path is appended so it names this resource (`/mcp/`).
+        if (this.settings.enableOAuth) {
+          const base = publicBaseUrl(req);
+          const path = req.originalUrl.split("?")[0];
+          res.setHeader(
+            "WWW-Authenticate",
+            `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${path}"`,
+          );
+        }
         this.returnCannedResponse(res, {
           errorCode: ErrorCode.ApiKeyAuthorizationRequired,
         });
