@@ -173,8 +173,13 @@ describe("event streams over REST", () => {
       const subscribeSpy = jest.spyOn(handler.events, "subscribe");
       const port = (server.address() as AddressInfo).port;
       const response = await new Promise<string>((resolve, reject) => {
+        // `write`, not `end`: a half-close straight after the request races the
+        // response. Express 4 defers to `setImmediate` once a request has made 100
+        // synchronous `next()` calls, and if the server sees the FIN during that pause it
+        // drops the reply. HTTP/1.0 closes the connection after responding, so `end` below
+        // still fires.
         const socket = connect(port, "127.0.0.1", () => {
-          socket.end(
+          socket.write(
             `POST /events/vault/modify/ HTTP/1.0\r\nAuthorization: Bearer ${API_KEY}\r\n\r\n`,
           );
         });

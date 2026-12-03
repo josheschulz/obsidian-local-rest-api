@@ -143,6 +143,10 @@ const en = {
   "setting.configDirAccessDesc":
     "When off (the default), the API refuses to read or write any file inside Obsidian's configuration directory (currently '{configDir}'). That directory holds plugin code and each plugin's data.json — including this plugin's own, where your API key lives — so writing there is effectively arbitrary code execution and reading there leaks secrets. Leave this off unless you specifically need to manage your Obsidian configuration through the API, and understand that turning it on grants every holder of your API key that power.",
 
+  "setting.enableOAuth": "Enable OAuth for remote MCP connectors",
+  "setting.enableOAuthDesc":
+    "Lets MCP clients that only support OAuth, such as claude.ai custom connectors, connect by entering your API key as the OAuth client secret. Only useful when this server is reachable from the internet (for example through a tunnel), and anyone who has your API key can then reach your vault from anywhere. Off by default.",
+
   /* --- certificate display & update --- */
   "cert.status": "Certificate status",
   "cert.expired": "Expired",
@@ -323,6 +327,10 @@ const zh: Translations = {
   "setting.configDirAccess": "允许访问配置目录",
   "setting.configDirAccessDesc":
     "关闭时（默认），API 拒绝读取或写入 Obsidian 配置目录（当前为 '{configDir}'）中的任何文件。该目录存放插件代码和每个插件的 data.json——包括本插件存放 API 密钥的文件——因此写入该目录实际上等同于任意代码执行，读取则会泄露密钥。除非您确实需要通过 API 管理 Obsidian 配置，否则请保持关闭，并理解开启后每位持有您 API 密钥的人都将获得该权限。",
+
+  "setting.enableOAuth": "为远程 MCP 连接器启用 OAuth",
+  "setting.enableOAuthDesc":
+    "允许仅支持 OAuth 的 MCP 客户端（例如 claude.ai 自定义连接器）通过将您的 API 密钥填写为 OAuth 客户端密钥来连接。仅当此服务器可从互联网访问时（例如通过隧道）才有用，届时任何持有您 API 密钥的人都可以从任何地方访问您的仓库。默认关闭。",
 
   /* --- certificate display & update --- */
   "cert.status": "证书状态",

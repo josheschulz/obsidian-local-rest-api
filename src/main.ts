@@ -943,6 +943,11 @@ export class LocalRestApiSettingTab extends PluginSettingTab {
         }),
         control: { type: "toggle", key: "enableConfigDirAccess" },
       },
+      {
+        name: t("setting.enableOAuth"),
+        desc: t("setting.enableOAuthDesc"),
+        control: { type: "toggle", key: "enableOAuth" },
+      },
     ];
   }
 
@@ -1038,6 +1043,8 @@ export class LocalRestApiSettingTab extends PluginSettingTab {
         return this.plugin.settings.enableSignedUrls ?? true;
       case "enableConfigDirAccess":
         return this.plugin.settings.enableConfigDirAccess ?? false;
+      case "enableOAuth":
+        return this.plugin.settings.enableOAuth ?? false;
       case "signedUrlTtlSeconds":
         return clampSignedUrlTtl(this.plugin.settings.signedUrlTtlSeconds);
       case "stateReadTimeoutMs":
@@ -1143,6 +1150,12 @@ export class LocalRestApiSettingTab extends PluginSettingTab {
         // REST and MCP layers read it as false. Both read the setting live, so no
         // server restart is needed.
         this.plugin.settings.enableConfigDirAccess = (value as boolean) || undefined;
+        await this.plugin.saveSettings();
+        break;
+      case "enableOAuth":
+        // Stored only when on, like enableConfigDirAccess. Read per request, so no
+        // server restart is needed.
+        this.plugin.settings.enableOAuth = (value as boolean) || undefined;
         await this.plugin.saveSettings();
         break;
       case "enableSignedUrls":

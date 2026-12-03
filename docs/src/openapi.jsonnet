@@ -306,6 +306,7 @@ std.manifestYamlDoc(
       { name: 'Open' },
       { name: 'System' },
       { name: 'MCP' },
+      { name: 'OAuth', description: importstr 'lib/descriptions/oauth.md' },
     ],
     paths: {
       '/active/': {
@@ -1456,6 +1457,136 @@ std.manifestYamlDoc(
                   },
                 },
               },
+            },
+          },
+        },
+      },
+      '/.well-known/oauth-authorization-server': {
+        get: {
+          tags: ['OAuth'],
+          security: [],
+          summary: 'OAuth 2.0 authorization server metadata (RFC 8414).\n',
+          description: 'Names the authorization and token endpoints and the supported grant, PKCE method, and client authentication methods. The same document is served at `/.well-known/openid-configuration` for clients that only look there. Only served while OAuth is enabled.\n',
+          responses: {
+            '200': {
+              description: 'The metadata document.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      issuer: { type: 'string', example: 'https://vault.example.com' },
+                      authorization_endpoint: { type: 'string', example: 'https://vault.example.com/oauth/authorize' },
+                      token_endpoint: { type: 'string', example: 'https://vault.example.com/oauth/token' },
+                      response_types_supported: { type: 'array', items: { type: 'string' }, example: ['code'] },
+                      grant_types_supported: { type: 'array', items: { type: 'string' }, example: ['authorization_code'] },
+                      code_challenge_methods_supported: { type: 'array', items: { type: 'string' }, example: ['S256'] },
+                      token_endpoint_auth_methods_supported: { type: 'array', items: { type: 'string' }, example: ['client_secret_post', 'client_secret_basic'] },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/.well-known/oauth-protected-resource': {
+        get: {
+          tags: ['OAuth'],
+          security: [],
+          summary: 'OAuth 2.0 protected resource metadata (RFC 9728) for the MCP endpoint.\n',
+          description: "Tells an OAuth client which authorization server issues tokens for `/mcp/`. Also served with the resource's path appended (`/.well-known/oauth-protected-resource/mcp/`), which is the URL an unauthenticated request to `/mcp/` is pointed at by its `WWW-Authenticate` header while OAuth is enabled. Only served while OAuth is enabled.\n",
+          responses: {
+            '200': {
+              description: 'The metadata document.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      resource: { type: 'string', example: 'https://vault.example.com/mcp/' },
+                      authorization_servers: { type: 'array', items: { type: 'string' }, example: ['https://vault.example.com'] },
+                      bearer_methods_supported: { type: 'array', items: { type: 'string' }, example: ['header'] },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/oauth/authorize': {
+        get: {
+          tags: ['OAuth'],
+          security: [],
+          summary: 'Start an OAuth authorization-code grant.\n',
+          description: "Approves any well-formed request without a login page, and redirects to `redirect_uri` with a single-use `code` (valid for two minutes) and the caller's `state`. The API key is checked when the code is exchanged at `/oauth/token`, not here. Errors other than a bad `redirect_uri` or missing `client_id` are reported by redirecting with `error` and `error_description`. Only served while OAuth is enabled.\n",
+          parameters: [
+            { name: 'response_type', 'in': 'query', required: true, schema: { type: 'string', enum: ['code'] } },
+            { name: 'client_id', 'in': 'query', required: true, schema: { type: 'string' }, description: 'Any value; the token request must present the same one.\n' },
+            { name: 'redirect_uri', 'in': 'query', required: true, schema: { type: 'string', enum: ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'] } },
+            { name: 'code_challenge', 'in': 'query', required: true, schema: { type: 'string' }, description: 'PKCE challenge: base64url(SHA-256(code_verifier)).\n' },
+            { name: 'code_challenge_method', 'in': 'query', required: true, schema: { type: 'string', enum: ['S256'] } },
+            { name: 'state', 'in': 'query', required: false, schema: { type: 'string' } },
+          ],
+          responses: {
+            '302': {
+              description: 'Redirect to `redirect_uri` carrying either `code` or `error`, plus `state`.',
+            },
+            '400': {
+              description: '`redirect_uri` is missing or not an allowed callback, or `client_id` is missing. Not redirected, so no code or error is sent anywhere unexpected.',
+            },
+          },
+        },
+      },
+      '/oauth/token': {
+        post: {
+          tags: ['OAuth'],
+          security: [],
+          summary: 'Exchange an authorization code for an access token.\n',
+          description: 'The client authenticates with its client secret, which must be this vault\'s API key, either as `client_secret` in the body or in an `Authorization: Basic` header. The access token returned is the API key, for use as `Authorization: Bearer <token>` on `/mcp/`; it does not expire until the API key changes, so no refresh token is issued. A code is spent by its first presentation, successful or not. Wrong client secrets count toward the failed-authentication throttle. Only served while OAuth is enabled.\n',
+          requestBody: {
+            required: true,
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  required: ['grant_type', 'code', 'redirect_uri', 'code_verifier'],
+                  properties: {
+                    grant_type: { type: 'string', enum: ['authorization_code'] },
+                    code: { type: 'string' },
+                    redirect_uri: { type: 'string' },
+                    code_verifier: { type: 'string' },
+                    client_id: { type: 'string' },
+                    client_secret: { type: 'string', description: "This vault's API key, unless sent by `Authorization: Basic`.\n" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The access token.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      access_token: { type: 'string' },
+                      token_type: { type: 'string', example: 'Bearer' },
+                    },
+                  },
+                },
+              },
+            },
+            '400': {
+              description: '`invalid_grant` (unknown, expired, or spent code; mismatched client, redirect URI, or PKCE verifier) or `unsupported_grant_type`.',
+            },
+            '401': {
+              description: '`invalid_client`: no client secret, or one that is not the API key.',
+            },
+            '429': {
+              description: 'Too many wrong client secrets from this address; see `Retry-After`.',
             },
           },
         },

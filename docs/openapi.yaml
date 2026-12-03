@@ -392,6 +392,89 @@ paths:
         Returns basic details about the server.
       tags:
         - "System"
+  /.well-known/oauth-authorization-server:
+    get:
+      description: |
+        Names the authorization and token endpoints and the supported grant, PKCE method, and client authentication methods. The same document is served at `/.well-known/openid-configuration` for clients that only look there. Only served while OAuth is enabled.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  authorization_endpoint:
+                    example: "https://vault.example.com/oauth/authorize"
+                    type: "string"
+                  code_challenge_methods_supported:
+                    example:
+                      - "S256"
+                    items:
+                      type: "string"
+                    type: "array"
+                  grant_types_supported:
+                    example:
+                      - "authorization_code"
+                    items:
+                      type: "string"
+                    type: "array"
+                  issuer:
+                    example: "https://vault.example.com"
+                    type: "string"
+                  response_types_supported:
+                    example:
+                      - "code"
+                    items:
+                      type: "string"
+                    type: "array"
+                  token_endpoint:
+                    example: "https://vault.example.com/oauth/token"
+                    type: "string"
+                  token_endpoint_auth_methods_supported:
+                    example:
+                      - "client_secret_post"
+                      - "client_secret_basic"
+                    items:
+                      type: "string"
+                    type: "array"
+                type: "object"
+          description: "The metadata document."
+      security: []
+      summary: |
+        OAuth 2.0 authorization server metadata (RFC 8414).
+      tags:
+        - "OAuth"
+  /.well-known/oauth-protected-resource:
+    get:
+      description: |
+        Tells an OAuth client which authorization server issues tokens for `/mcp/`. Also served with the resource's path appended (`/.well-known/oauth-protected-resource/mcp/`), which is the URL an unauthenticated request to `/mcp/` is pointed at by its `WWW-Authenticate` header while OAuth is enabled. Only served while OAuth is enabled.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  authorization_servers:
+                    example:
+                      - "https://vault.example.com"
+                    items:
+                      type: "string"
+                    type: "array"
+                  bearer_methods_supported:
+                    example:
+                      - "header"
+                    items:
+                      type: "string"
+                    type: "array"
+                  resource:
+                    example: "https://vault.example.com/mcp/"
+                    type: "string"
+                type: "object"
+          description: "The metadata document."
+      security: []
+      summary: |
+        OAuth 2.0 protected resource metadata (RFC 9728) for the MCP endpoint.
+      tags:
+        - "OAuth"
   /active/:
     delete:
       parameters:
@@ -2195,6 +2278,118 @@ paths:
         Send a JSON-RPC 2.0 message to the MCP server.
       tags:
         - "MCP"
+  /oauth/authorize:
+    get:
+      description: |
+        Approves any well-formed request without a login page, and redirects to `redirect_uri` with a single-use `code` (valid for two minutes) and the caller's `state`. The API key is checked when the code is exchanged at `/oauth/token`, not here. Errors other than a bad `redirect_uri` or missing `client_id` are reported by redirecting with `error` and `error_description`. Only served while OAuth is enabled.
+      parameters:
+        - in: "query"
+          name: "response_type"
+          required: true
+          schema:
+            enum:
+              - "code"
+            type: "string"
+        - description: |
+            Any value; the token request must present the same one.
+          in: "query"
+          name: "client_id"
+          required: true
+          schema:
+            type: "string"
+        - in: "query"
+          name: "redirect_uri"
+          required: true
+          schema:
+            enum:
+              - "https://claude.ai/api/mcp/auth_callback"
+              - "https://claude.com/api/mcp/auth_callback"
+            type: "string"
+        - description: |
+            PKCE challenge: base64url(SHA-256(code_verifier)).
+          in: "query"
+          name: "code_challenge"
+          required: true
+          schema:
+            type: "string"
+        - in: "query"
+          name: "code_challenge_method"
+          required: true
+          schema:
+            enum:
+              - "S256"
+            type: "string"
+        - in: "query"
+          name: "state"
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "302":
+          description: "Redirect to `redirect_uri` carrying either `code` or `error`, plus `state`."
+        "400":
+          description: "`redirect_uri` is missing or not an allowed callback, or `client_id` is missing. Not redirected, so no code or error is sent anywhere unexpected."
+      security: []
+      summary: |
+        Start an OAuth authorization-code grant.
+      tags:
+        - "OAuth"
+  /oauth/token:
+    post:
+      description: |
+        The client authenticates with its client secret, which must be this vault's API key, either as `client_secret` in the body or in an `Authorization: Basic` header. The access token returned is the API key, for use as `Authorization: Bearer <token>` on `/mcp/`; it does not expire until the API key changes, so no refresh token is issued. A code is spent by its first presentation, successful or not. Wrong client secrets count toward the failed-authentication throttle. Only served while OAuth is enabled.
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              properties:
+                client_id:
+                  type: "string"
+                client_secret:
+                  description: |
+                    This vault's API key, unless sent by `Authorization: Basic`.
+                  type: "string"
+                code:
+                  type: "string"
+                code_verifier:
+                  type: "string"
+                grant_type:
+                  enum:
+                    - "authorization_code"
+                  type: "string"
+                redirect_uri:
+                  type: "string"
+              required:
+                - "grant_type"
+                - "code"
+                - "redirect_uri"
+                - "code_verifier"
+              type: "object"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  access_token:
+                    type: "string"
+                  token_type:
+                    example: "Bearer"
+                    type: "string"
+                type: "object"
+          description: "The access token."
+        "400":
+          description: "`invalid_grant` (unknown, expired, or spent code; mismatched client, redirect URI, or PKCE verifier) or `unsupported_grant_type`."
+        "401":
+          description: "`invalid_client`: no client secret, or one that is not the API key."
+        "429":
+          description: "Too many wrong client secrets from this address; see `Retry-After`."
+      security: []
+      summary: |
+        Exchange an authorization code for an access token.
+      tags:
+        - "OAuth"
   /obsidian-local-rest-api.crt:
     get:
       description: |
@@ -4150,6 +4345,15 @@ tags:
   - name: "Open"
   - name: "System"
   - name: "MCP"
+  - description: |
+      These routes exist only while **Settings → Local REST API → Advanced settings → Enable OAuth for remote MCP connectors** is on; with it off they answer `401` like any other unknown route without a key.
+      
+      They make the plugin a minimal OAuth 2.1 authorization server, so that MCP clients which can only authenticate through OAuth -- claude.ai's custom connectors among them -- can reach `/mcp/`. There are no accounts: the client presents this vault's **API key as its OAuth client secret**, and the access token it receives is the API key itself. Changing the API key therefore invalidates every token issued.
+      
+      The flow is the authorization-code grant with PKCE (`S256` only). `GET /oauth/authorize` approves every well-formed request without a login page and redirects back with a single-use code valid for two minutes; the API key is checked when that code is exchanged at `POST /oauth/token`. Codes are only ever sent to Claude's connector callbacks (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`).
+      
+      URLs in the discovery documents are built from the request's `X-Forwarded-Proto` and `X-Forwarded-Host` headers when present, otherwise from its protocol and `Host`, so they name the address a client reached the server at through a tunnel.
+    name: "OAuth"
 x-topics:
   - content: |
       # Migrating from 1.x to 2.x

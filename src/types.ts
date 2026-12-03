@@ -106,6 +106,14 @@ export interface LocalRestApiSettings {
    * the risk above.
    */
   enableConfigDirAccess?: boolean;
+
+  /**
+   * Whether the server acts as a minimal OAuth 2.1 authorization server, so that MCP
+   * clients which only support OAuth -- such as claude.ai's custom connectors -- can
+   * connect by presenting the API key as their client secret. Off by default and
+   * absent unless turned on. See `src/oauth.ts`.
+   */
+  enableOAuth?: boolean;
 }
 
 declare module "obsidian" {
