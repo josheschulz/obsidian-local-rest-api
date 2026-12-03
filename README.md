@@ -154,14 +154,47 @@ Restart Claude Desktop after saving the file.
 
 #### claude.ai custom connectors
 
-claude.ai's custom connectors (also used by the Claude mobile apps and by **Settings → Connectors** in Claude Desktop) connect from Anthropic's servers rather than from your computer, and authenticate only through OAuth. Two things are needed:
+claude.ai's custom connectors (also used by the Claude mobile apps and by **Settings → Connectors** in Claude Desktop) work differently from the clients above in two ways. Anthropic's servers make the connection, not your computer, so `127.0.0.1` is out of reach. And the only way they authenticate is OAuth, so they can't send your API key as a header. The plugin can act as a minimal OAuth server for them, with your API key as the credential.
 
-1. **A public HTTPS address for the plugin**, for example with a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) pointed at `http://127.0.0.1:27123` (turn on **Enable non-encrypted (HTTP) Server**) or at `https://127.0.0.1:27124` with certificate verification off. This exposes your vault to the internet, guarded by your API key; the [failed-authentication throttle](#failed-authentication-is-throttled) slows guessing, but only enable this if you accept that.
-2. **Settings → Local REST API → Advanced settings → Enable OAuth for remote MCP connectors.**
+> [!WARNING]
+> This puts your vault on the internet, protected only by your API key. Anyone who has the key can read, change, and delete your notes from anywhere. The [failed-authentication throttle](#failed-authentication-is-throttled) slows down guessing, but only set this up if you're comfortable with that exposure. Consider using a separate vault.
 
-Then in claude.ai, add a custom connector with your public URL followed by `/mcp/` (for example `https://vault.example.com/mcp/`), open **Advanced settings**, and enter any **OAuth Client ID** (for example `obsidian`) and your **API key as the OAuth Client Secret**. Click **Connect**; there is no login page, so the connection completes straight away.
+**1. Give the plugin a public HTTPS address.** Run a tunnel that forwards a public hostname to the plugin:
 
-The access token Claude receives is your API key, so regenerating the key disconnects the connector until you remove it and add it again with the new key. The connector sends the token in the `Authorization` header, so leave **Authorization header** at its default. See the OAuth section of the [API documentation](https://coddingtonbear.github.io/obsidian-local-rest-api/) for the endpoints involved.
+- **Cloudflare Tunnel:** `cloudflared tunnel --url http://127.0.0.1:27123` prints a temporary `https://….trycloudflare.com` address, which is good for trying it out. For an address that doesn't change, set up a [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/).
+- **Tailscale Funnel:** `tailscale funnel 27123` serves the plugin at your machine's `https://….ts.net` address. See [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
+
+Both commands point at the plain-HTTP port, so turn on **Settings → Local REST API → Enable non-encrypted (HTTP) Server** first. Traffic is still encrypted between Claude and the tunnel, and the hop from the tunnel to Obsidian stays on your machine. Don't expose port 27124 directly: Claude's servers won't trust the plugin's own certificate.
+
+The whole hostname should reach the plugin. At a minimum, these paths need to be reachable:
+
+| Path | Requested by | Purpose |
+|---|---|---|
+| `/mcp/` | Claude's servers | The MCP server. An unauthenticated request gets a `401` pointing Claude at the metadata below. |
+| `/.well-known/oauth-protected-resource/mcp/` | Claude's servers | Names the authorization server for `/mcp/`. Also answered without the `/mcp/` suffix. |
+| `/.well-known/oauth-authorization-server` | Claude's servers | Lists the authorize and token endpoints. Also answered at `/.well-known/openid-configuration`. |
+| `/oauth/token` | Claude's servers | Exchanges a one-time code for a token, after checking your API key. |
+| `/oauth/authorize` | Your browser | Issues the one-time code and redirects straight back to claude.ai. |
+
+Don't put a login page in front of the tunnel, such as Cloudflare Access. Claude's servers can't sign in to it, so every request except the browser one would fail.
+
+**2. Turn on OAuth in the plugin.** Enable **Settings → Local REST API → Advanced settings → Enable OAuth for remote MCP connectors**. While it's off, the OAuth paths above don't exist and the plugin behaves as it always has.
+
+**3. Add the connector in Claude.** In claude.ai, go to **Settings → Connectors** and add a custom connector:
+
+- **URL:** your public address followed by `/mcp/`, for example `https://vault.example.com/mcp/`.
+- **Advanced settings → OAuth Client ID:** any value, for example `obsidian`. Don't leave it empty: without a client ID, Claude tries to register itself automatically, which the plugin doesn't support.
+- **Advanced settings → OAuth Client Secret:** your API key, from **Settings → Local REST API**.
+
+**4. Click Connect.** That's the only click. A browser tab or popup opens on your `/oauth/authorize` address and immediately returns to claude.ai, so you may only see it flash. The plugin shows no login or approval page of its own, because Claude proves it's allowed in by sending your API key as the client secret.
+
+**Good to know**
+
+- The token Claude receives is your API key. If you regenerate the key, the connector stops working. You'll need to remove it and add it again with the new key, because Claude doesn't let you edit a connector's OAuth settings.
+- Leave **Settings → Local REST API → Authorization header** at its default (`Authorization`). That's the header the connector sends its token in.
+- A temporary `trycloudflare.com` address changes every time `cloudflared` restarts, and the connector has to be re-added when it does.
+- If connecting fails, open `https://<your address>/.well-known/oauth-authorization-server` in a browser. It should return JSON whose URLs start with your public address. If they show `127.0.0.1` instead, your tunnel isn't sending the `X-Forwarded-Host` and `X-Forwarded-Proto` headers the plugin uses to work out its public address.
+- The [API documentation](https://coddingtonbear.github.io/obsidian-local-rest-api/) describes each OAuth endpoint under its **OAuth** tag.
 
 #### Cursor
 
